@@ -5,6 +5,10 @@ stack. See [HONEST_PROVENANCE.md](HONEST_PROVENANCE.md) for the exact
 provenance statement: the historical rosie source repository is unavailable,
 and this repository is a new, separately owned rebuild - not a restoration.
 
+## Scope and data boundary
+
+Clinical scope and data classification are UNKNOWN. The excerpt does not establish that rosie is not a clinical tool, has no PHI or no patient data, or is synthetic-only. The stated egress boundary is fail-closed OTLP export to loopback or cluster-local destinations configured via `SZL_OTLP_ENDPOINT`; no other egress exists.
+
 ## Contract
 
 - `GET /healthz` only. Requires a valid W3C `traceparent` request header,
@@ -42,3 +46,13 @@ identity the szl-build-env supply-chain gate verifies.
 - `GET /khipu/pubkey` returns the active PEM public key as 200 `text/plain`, or a generic 503 when unavailable.
 - `GET /metrics` returns Prometheus text counters.
 - `POST /khipu/sign` and `POST /khipu/verify` require exactly one ASCII-decimal `Content-Length`, reject `Transfer-Encoding`, cap request bodies at 16 KiB, and reject duplicate JSON keys and non-finite constants. Sign returns a DSSE envelope signed with the runtime persistent key; verify returns `{"verified": bool}`. Both return honest 503s when the crypto stack is unavailable; healthz is unaffected.
+
+
+
+## What this is NOT
+
+- rosie is not a restoration of the historical source repository. That repository is unavailable, and this repository is a new, separately owned rebuild.
+- rosie does not serve `GET /healthz` without a valid W3C `traceparent` request header.
+- rosie does not admit OTLP span export beyond loopback or cluster-local (`*.svc`, `*.svc.cluster.local`) destinations configured via `SZL_OTLP_ENDPOINT`.
+- `POST /khipu/sign` and `POST /khipu/verify` do not accept `Transfer-Encoding`, bodies over 16 KiB, duplicate JSON keys, or non-finite constants. Both require exactly one ASCII-decimal `Content-Length`.
+- The Khipu operations are not unconditionally available: signing and verification return 503 when the crypto stack is unavailable, while healthz is unaffected.
