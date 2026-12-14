@@ -30,14 +30,18 @@ TRACEPARENT = "00-1ed755c47f59e6eb8ba582263710492e-3d38fca2050e1e54-01"
 
 class Collector(BaseHTTPRequestHandler):
     captured = []
+    response_status = 200
+    response_body = b'{}'
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
         Collector.captured.append(json.loads(body.decode("utf-8")))
-        self.send_response(200)
-        self.send_header("Content-Length", "0")
+        self.send_response(type(self).response_status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(type(self).response_body)))
         self.end_headers()
+        self.wfile.write(type(self).response_body)
 
     def log_message(self, fmt, *args):
         pass
@@ -122,6 +126,24 @@ class OrganContractTests(unittest.TestCase):
                                   "status": "ok", "trace_context": True,
                                   "span_exported": True})
         self.assertEqual(headers.get("Content-Type"), "application/json")
+
+    def test_otlp_acknowledgement_required(self):
+        cases = [
+            (202, b'{}', 503),
+            (200, b'', 503),
+            (200, b'not-json', 503),
+            (200, b'[]', 503),
+            (200, b'{"partialSuccess":{"rejectedSpans":"1"}}', 503),
+            (200, b'{"partialSuccess":{"rejectedSpans":true}}', 503),
+            (200, b'{"partialSuccess":{"rejectedSpans":"0","errorMessage":"warning"}}', 200),
+            (200, b'{}', 200),
+        ]
+        for code, body, expected in cases:
+            with self.subTest(code=code, body=body):
+                with patch.object(Collector, "response_status", code), patch.object(Collector, "response_body", body):
+                    status, headers, _ = self.request(headers={"traceparent": TRACEPARENT})
+                    self.assertEqual(status, expected)
+                    self.assertEqual("traceparent" in headers, expected == 200)
 
     def test_plain_health_without_traceparent(self):
         status, headers, body = self.request()
