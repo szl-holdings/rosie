@@ -1,0 +1,37 @@
+name: Image Contract Probe
+# tests/test_serve.py proves the handler is correct in-process. This job proves the
+# *packaged* organ still serves the contracted behaviour: a container that is green
+# in CI but broken once built is the gap this closes.
+#
+# Asserted against the running container (see tests/probe_image.py): plain poll
+# shape, rejection of malformed/zeroed/unsampled traceparent, fail-closed 503 when
+# no collector is reachable, and 404 on an unknown route.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: rosie-image-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image
+        run: docker build -t rosie-contract:ci .
+      - name: Run organ container
+        run: docker run -d --name rosie-contract -p 7860:7860 rosie-contract:ci
+      - name: Probe the running organ contract
+        env:
+          PROBE_BASE_URL: http://127.0.0.1:7860
+          PROBE_WAIT_SECONDS: "60"
+        run: python3 tests/probe_image.py
+      - name: Container logs
+        if: always()
+        run: docker logs rosie-contract || true
+      - name: Stop container
+        if: always()
+        run: docker rm -f rosie-contract || true
