@@ -134,9 +134,30 @@ def export_span(trace_id, span_id, parent_span_id, started_ns, ended_ns):
         request = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json"})
         with _otlp_opener().open(request, timeout=MAX_EXPORT_SECONDS) as response:
-            if 200 <= response.status < 300:
+            if response.status != 200:
+                return "OTLP_HTTP_ERROR"
+            # OTLP/HTTP JSON requires a serialized ExportTraceServiceResponse,
+            # not merely a successful HTTP class (including asynchronous 202).
+            if response.headers.get_content_type() != "application/json":
+                return "OTLP_ACK_INVALID"
+            limit = 65536
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                return "OTLP_ACK_INVALID"
+            ack = json.loads(raw.decode("utf-8"))
+            if not isinstance(ack, dict):
+                return "OTLP_ACK_INVALID"
+            if not ack:
                 return None
-            return "OTLP_HTTP_ERROR"
+            if set(ack) != {"partialSuccess"}:
+                return "OTLP_ACK_INVALID"
+            partial = ack["partialSuccess"]
+            if not isinstance(partial, dict) or set(partial) - {"rejectedSpans", "errorMessage"}:
+                return "OTLP_ACK_INVALID"
+            rejected = partial.get("rejectedSpans", 0)
+            if type(rejected) not in (int, str) or rejected not in (0, "0"):
+                return "OTLP_SPAN_REJECTED"
+            return None
     except Exception:
         return "OTLP_EXPORT_FAILED"
 
